@@ -411,6 +411,7 @@ nbdist/
 
 # CMake
 cmake-build-*/
+.cache/
 
 # Mongo Explorer plugin
 .idea/**/mongoSettings.xml
