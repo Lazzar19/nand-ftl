@@ -1,0 +1,53 @@
+#pragma once
+
+#include "ftl/nand.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+constexpr int kGcReserveBlocks = 1;
+
+enum class Policy { None, Dynamic, Static, HotCold };
+
+enum class WriteStatus { Accepted, Rejected };
+
+struct RunStats {
+    std::uint64_t accepted;
+    std::uint64_t rejected;
+    std::uint64_t programs;
+    std::uint64_t erases;
+    std::uint64_t reads;
+    std::uint64_t time_units;
+    std::uint64_t migrations;
+    int min_erase;
+    int max_erase;
+    int dead_blocks;
+};
+
+class Ftl {
+  public:
+    Ftl(Geometry geometry, Policy policy);
+
+    [[nodiscard]] WriteStatus write(std::uint32_t lba);
+    [[nodiscard]] std::optional<std::uint32_t> read(std::uint32_t lba);
+    [[nodiscard]] RunStats stats() const;
+    [[nodiscard]] std::optional<Phys> mapped(std::uint32_t lba) const;
+    [[nodiscard]] const Nand &nand() const { return nand_; }
+
+  private:
+    [[nodiscard]] bool ensure_host_slot();
+    [[nodiscard]] int select_free_block() const;
+    [[nodiscard]] bool gc_once();
+    void try_static_migration();
+
+    Geometry geometry_;
+    Policy policy_;
+    Nand nand_;
+    std::vector<std::optional<Phys>> map_;
+    std::optional<int> open_;
+    std::uint64_t accepted_ = 0;
+    std::uint64_t rejected_ = 0;
+    std::uint64_t migrations_ = 0;
+    int dead_blocks_ = 0;
+};
