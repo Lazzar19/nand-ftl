@@ -22,11 +22,11 @@ function(ftl_target name)
     endif()
 endfunction()
 
-add_library(ftl src/nand.cpp)
+add_library(ftl src/nand.cpp src/ftl.cpp)
 target_include_directories(ftl PUBLIC include)
 ftl_target(ftl)
 
-add_executable(ftl-tests tests/main.cpp tests/test_nand.cpp)
+add_executable(ftl-tests tests/main.cpp tests/test_nand.cpp tests/test_ftl.cpp)
 target_link_libraries(ftl-tests PRIVATE ftl)
 ftl_target(ftl-tests)
 

@@ -17,6 +17,12 @@ void test_erase_resets_block();
 void test_free_pool();
 void test_retirement();
 void test_erase_range_includes_zero_and_retired();
+void test_unwritten_read_is_empty();
+void test_out_of_range_lba_throws();
+void test_none_appends_on_lowest_free_block();
+void test_overwrite_invalidates_old_page();
+void test_rejected_write_leaves_the_map();
+void test_sequential_fill_invariant_9();
 
 int main() {
     void (*tests[])() = {
@@ -35,6 +41,12 @@ int main() {
         test_free_pool,
         test_retirement,
         test_erase_range_includes_zero_and_retired,
+        test_unwritten_read_is_empty,
+        test_out_of_range_lba_throws,
+        test_none_appends_on_lowest_free_block,
+        test_overwrite_invalidates_old_page,
+        test_rejected_write_leaves_the_map,
+        test_sequential_fill_invariant_9,
     };
 
     int failed = 0;
