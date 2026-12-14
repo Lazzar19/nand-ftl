@@ -22,7 +22,7 @@ function(ftl_target name)
     endif()
 endfunction()
 
-add_library(ftl src/nand.cpp src/ftl.cpp)
+add_library(ftl src/nand.cpp src/ftl.cpp src/workload.cpp)
 target_include_directories(ftl PUBLIC include)
 ftl_target(ftl)
 
