@@ -37,8 +37,13 @@ class Ftl {
 
   private:
     [[nodiscard]] bool ensure_host_slot();
+    [[nodiscard]] bool open_free_block(bool for_host);
     [[nodiscard]] int select_free_block() const;
+    [[nodiscard]] std::optional<int> select_victim() const;
     [[nodiscard]] bool gc_once();
+    [[nodiscard]] bool ensure_copy_page();
+    [[nodiscard]] int count_pages(int block, PageState state) const;
+    [[nodiscard]] int copy_slots(int victim) const;
     void try_static_migration();
 
     Geometry geometry_;

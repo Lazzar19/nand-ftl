@@ -65,19 +65,12 @@ std::optional<Phys> Ftl::mapped(std::uint32_t lba) const {
 }
 
 bool Ftl::ensure_host_slot() {
-    if (open_.has_value() && nand_.write_cursor(*open_) < geometry_.pages_per_block) {
-        return true;
-    }
-
     int unsuccessful_gc = 0;
     while (true) {
-        if (nand_.free_blocks() > kGcReserveBlocks) {
-            const int block = select_free_block();
-            if (block < 0) {
-                return false;
-            }
-            nand_.leave_free_pool(block);
-            open_ = block;
+        if (open_.has_value() && nand_.write_cursor(*open_) < geometry_.pages_per_block) {
+            return true;
+        }
+        if (open_free_block(true)) {
             return true;
         }
         // The host must not consume the last free block.
@@ -90,6 +83,24 @@ bool Ftl::ensure_host_slot() {
     }
 }
 
+bool Ftl::open_free_block(bool for_host) {
+    const int free = nand_.free_blocks();
+    if (for_host) {
+        if (free <= kGcReserveBlocks) {
+            return false;
+        }
+    } else if (free < 1) {
+        return false;
+    }
+    const int block = select_free_block();
+    if (block < 0) {
+        throw std::logic_error("free pool was empty");
+    }
+    nand_.leave_free_pool(block);
+    open_ = block;
+    return true;
+}
+
 int Ftl::select_free_block() const {
     for (int block = 0; block < geometry_.blocks; ++block) {
         if (nand_.in_free_pool(block)) {
@@ -99,6 +110,91 @@ int Ftl::select_free_block() const {
     return -1;
 }
 
-bool Ftl::gc_once() { return false; }
+std::optional<int> Ftl::select_victim() const {
+    std::optional<int> chosen;
+    int most_invalid = 0;
+    for (int block = 0; block < geometry_.blocks; ++block) {
+        if (open_.has_value() && *open_ == block) {
+            continue;
+        }
+        if (nand_.in_free_pool(block)) {
+            continue;
+        }
+        if (nand_.erase_count(block) >= geometry_.endurance) {
+            continue;
+        }
+        const int invalid = count_pages(block, PageState::Invalid);
+        if (invalid == 0) {
+            continue;
+        }
+        if (!chosen.has_value() || invalid > most_invalid) {
+            chosen = block;
+            most_invalid = invalid;
+        }
+    }
+    return chosen;
+}
+
+bool Ftl::gc_once() {
+    const std::optional<int> victim = select_victim();
+    if (!victim.has_value()) {
+        return false;
+    }
+    const int valid = count_pages(*victim, PageState::Valid);
+    if (valid > copy_slots(*victim)) {
+        return false;
+    }
+
+    for (int page = 0; page < geometry_.pages_per_block; ++page) {
+        const Phys old_phys{*victim, page};
+        if (nand_.page_state(old_phys) != PageState::Valid) {
+            continue;
+        }
+        const std::uint32_t lba = nand_.stored_lba(old_phys);
+        if (lba >= static_cast<std::uint32_t>(geometry_.logical_pages())) {
+            throw std::logic_error("gc found an lba outside the map");
+        }
+        if (!ensure_copy_page()) {
+            throw std::logic_error("gc ran out of slots after the fit check");
+        }
+        const Phys copied{*open_, nand_.write_cursor(*open_)};
+        nand_.program(copied, lba);
+        map_[lba] = copied;
+        nand_.invalidate(old_phys);
+    }
+
+    const EraseResult result = nand_.erase(*victim);
+    if (result == EraseResult::Erased) {
+        nand_.return_to_free_pool(*victim);
+    } else {
+        ++dead_blocks_;
+    }
+    return true;
+}
+
+bool Ftl::ensure_copy_page() {
+    if (open_.has_value() && nand_.write_cursor(*open_) < geometry_.pages_per_block) {
+        return true;
+    }
+    return open_free_block(false);
+}
+
+int Ftl::count_pages(int block, PageState state) const {
+    int count = 0;
+    for (int page = 0; page < geometry_.pages_per_block; ++page) {
+        if (nand_.page_state(Phys{block, page}) == state) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+int Ftl::copy_slots(int victim) const {
+    int slots = nand_.free_blocks() * geometry_.pages_per_block;
+    if (open_.has_value() && *open_ != victim) {
+        slots += geometry_.pages_per_block - nand_.write_cursor(*open_);
+    }
+    return slots;
+}
 
 void Ftl::try_static_migration() {}
