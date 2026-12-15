@@ -23,6 +23,9 @@ void test_none_appends_on_lowest_free_block();
 void test_overwrite_invalidates_old_page();
 void test_rejected_write_leaves_the_map();
 void test_sequential_fill_invariant_9();
+void test_sequential_two_passes_reclaim();
+void test_greedy_victim_is_the_block_with_more_invalid_pages();
+void test_short_life_retires_and_rejects();
 
 int main() {
     void (*tests[])() = {
@@ -47,6 +50,9 @@ int main() {
         test_overwrite_invalidates_old_page,
         test_rejected_write_leaves_the_map,
         test_sequential_fill_invariant_9,
+        test_sequential_two_passes_reclaim,
+        test_greedy_victim_is_the_block_with_more_invalid_pages,
+        test_short_life_retires_and_rejects,
     };
 
     int failed = 0;

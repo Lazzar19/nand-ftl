@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include "ftl/ftl.hpp"
+#include "ftl/workload.hpp"
 
 #include <cstdint>
 #include <stdexcept>
@@ -139,5 +140,69 @@ void test_sequential_fill_invariant_9() {
         const Phys phys = ftl.mapped(lba).value();
         CHECK(ftl.nand().page_state(phys) == PageState::Valid);
         CHECK(ftl.nand().stored_lba(phys) == lba);
+    }
+}
+
+void test_sequential_two_passes_reclaim() {
+    Ftl ftl(Geometry(), Policy::None);
+    sequential(ftl, 2);
+
+    const RunStats stats = ftl.stats();
+    CHECK(stats.rejected == 0);
+    CHECK(stats.erases > 0);
+    const auto logical = static_cast<std::uint32_t>(ftl.nand().geometry().logical_pages());
+    CHECK(stats.accepted == static_cast<std::uint64_t>(logical) * 2);
+    for (std::uint32_t lba = 0; lba < logical; ++lba) {
+        CHECK(ftl.read(lba).value() == lba);
+    }
+    CHECK(stats.programs > stats.accepted);
+}
+
+void test_greedy_victim_is_the_block_with_more_invalid_pages() {
+    Ftl ftl(Geometry(8, 4, 10000, 1, 4), Policy::None);
+    const auto logical = static_cast<std::uint32_t>(ftl.nand().geometry().logical_pages());
+    for (std::uint32_t lba = 0; lba < logical; ++lba) {
+        CHECK(ftl.write(lba) == WriteStatus::Accepted);
+    }
+    CHECK(ftl.write(0) == WriteStatus::Accepted);
+    CHECK(ftl.write(1) == WriteStatus::Accepted);
+    CHECK(ftl.write(2) == WriteStatus::Accepted);
+    CHECK(ftl.write(4) == WriteStatus::Accepted);
+    CHECK(ftl.nand().erase_count(0) == 0);
+    CHECK(ftl.nand().erase_count(1) == 0);
+
+    CHECK(ftl.write(8) == WriteStatus::Accepted);
+    CHECK(ftl.nand().erase_count(0) == 1);
+    CHECK(ftl.nand().erase_count(1) == 0);
+    CHECK(ftl.nand().in_free_pool(0));
+    CHECK(ftl.read(3).value() == 3);
+    CHECK(ftl.mapped(3).value().block != 0);
+    CHECK(ftl.read(5).value() == 5);
+    CHECK(ftl.mapped(5).value().block == 1);
+}
+
+void test_short_life_retires_and_rejects() {
+    Ftl ftl(Geometry(8, 4, 3, 1, 4), Policy::None);
+    const auto logical = static_cast<std::uint32_t>(ftl.nand().geometry().logical_pages());
+    CHECK(logical == 24);
+
+    bool rejected = false;
+    for (int step = 0; step < 20000 && !rejected; ++step) {
+        const auto lba = static_cast<std::uint32_t>(step % static_cast<int>(logical));
+        const auto previous = ftl.read(lba);
+        const WriteStatus status = ftl.write(lba);
+        if (status == WriteStatus::Rejected) {
+            rejected = true;
+            CHECK(ftl.read(lba) == previous);
+            CHECK(ftl.stats().rejected >= 1);
+        }
+    }
+
+    CHECK(rejected);
+    CHECK(ftl.stats().dead_blocks > 0);
+    for (std::uint32_t lba = 0; lba < logical; ++lba) {
+        if (ftl.mapped(lba).has_value()) {
+            CHECK(ftl.read(lba).value() == lba);
+        }
     }
 }
