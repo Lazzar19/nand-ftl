@@ -26,6 +26,11 @@ void test_sequential_fill_invariant_9();
 void test_sequential_two_passes_reclaim();
 void test_greedy_victim_is_the_block_with_more_invalid_pages();
 void test_short_life_retires_and_rejects();
+void test_dynamic_and_static_invariant_9();
+void test_dynamic_and_static_invariant_10();
+void test_comparison_runs_finish();
+void test_hot_cold_wear_and_static_cost();
+void test_tight_random_amplification_exceeds_demo();
 
 int main() {
     void (*tests[])() = {
@@ -53,6 +58,11 @@ int main() {
         test_sequential_two_passes_reclaim,
         test_greedy_victim_is_the_block_with_more_invalid_pages,
         test_short_life_retires_and_rejects,
+        test_dynamic_and_static_invariant_9,
+        test_dynamic_and_static_invariant_10,
+        test_comparison_runs_finish,
+        test_hot_cold_wear_and_static_cost,
+        test_tight_random_amplification_exceeds_demo,
     };
 
     int failed = 0;
