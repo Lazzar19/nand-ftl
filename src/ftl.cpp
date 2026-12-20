@@ -5,8 +5,8 @@
 Ftl::Ftl(Geometry geometry, Policy policy)
     : geometry_(geometry), policy_(policy), nand_(geometry_),
       map_(static_cast<std::size_t>(geometry_.logical_pages())) {
-    if (policy_ != Policy::None) {
-        throw std::logic_error("only Policy::None is implemented");
+    if (policy_ != Policy::None && policy_ != Policy::Dynamic && policy_ != Policy::Static) {
+        throw std::logic_error("policy is not implemented");
     }
 }
 
@@ -102,12 +102,19 @@ bool Ftl::open_free_block(bool for_host) {
 }
 
 int Ftl::select_free_block() const {
+    int chosen = -1;
     for (int block = 0; block < geometry_.blocks; ++block) {
-        if (nand_.in_free_pool(block)) {
+        if (!nand_.in_free_pool(block)) {
+            continue;
+        }
+        if (policy_ == Policy::None) {
             return block;
         }
+        if (chosen < 0 || nand_.erase_count(block) < nand_.erase_count(chosen)) {
+            chosen = block;
+        }
     }
-    return -1;
+    return chosen;
 }
 
 std::optional<int> Ftl::select_victim() const {
@@ -197,4 +204,65 @@ int Ftl::copy_slots(int victim) const {
     return slots;
 }
 
-void Ftl::try_static_migration() {}
+void Ftl::try_static_migration() {
+    if (nand_.max_erase() - nand_.min_erase() < kStaticWearThreshold) {
+        return;
+    }
+
+    std::optional<int> candidate;
+    for (int block = 0; block < geometry_.blocks; ++block) {
+        if (open_.has_value() && *open_ == block) {
+            continue;
+        }
+        if (nand_.in_free_pool(block)) {
+            continue;
+        }
+        if (nand_.erase_count(block) >= geometry_.endurance) {
+            continue;
+        }
+        if (count_pages(block, PageState::Valid) == 0) {
+            continue;
+        }
+        if (!candidate.has_value() || nand_.erase_count(block) < nand_.erase_count(*candidate)) {
+            candidate = block;
+        }
+    }
+    if (!candidate.has_value()) {
+        return;
+    }
+    if (nand_.erase_count(*candidate) == nand_.max_erase()) {
+        return;
+    }
+
+    const int valid = count_pages(*candidate, PageState::Valid);
+    if (valid > copy_slots(*candidate)) {
+        return;
+    }
+
+    // Migration copies use the program path and do not start another migration.
+    for (int page = 0; page < geometry_.pages_per_block; ++page) {
+        const Phys old_phys{*candidate, page};
+        if (nand_.page_state(old_phys) != PageState::Valid) {
+            continue;
+        }
+        const std::uint32_t lba = nand_.stored_lba(old_phys);
+        if (lba >= static_cast<std::uint32_t>(geometry_.logical_pages())) {
+            throw std::logic_error("migration found an lba outside the map");
+        }
+        if (!ensure_copy_page()) {
+            throw std::logic_error("migration ran out of slots after the fit check");
+        }
+        const Phys copied{*open_, nand_.write_cursor(*open_)};
+        nand_.program(copied, lba);
+        map_[lba] = copied;
+        nand_.invalidate(old_phys);
+    }
+
+    const EraseResult result = nand_.erase(*candidate);
+    if (result == EraseResult::Erased) {
+        nand_.return_to_free_pool(*candidate);
+    } else {
+        ++dead_blocks_;
+    }
+    ++migrations_;
+}

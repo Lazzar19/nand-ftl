@@ -7,6 +7,7 @@
 #include <vector>
 
 constexpr int kGcReserveBlocks = 1;
+constexpr int kStaticWearThreshold = 20;
 
 enum class Policy { None, Dynamic, Static, HotCold };
 
