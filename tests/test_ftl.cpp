@@ -155,7 +155,7 @@ void test_sequential_two_passes_reclaim() {
     for (std::uint32_t lba = 0; lba < logical; ++lba) {
         CHECK(ftl.read(lba).value() == lba);
     }
-    CHECK(stats.programs > stats.accepted);
+    CHECK(stats.programs == stats.accepted);
 }
 
 void test_greedy_victim_is_the_block_with_more_invalid_pages() {
