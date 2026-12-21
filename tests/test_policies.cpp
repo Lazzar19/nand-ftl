@@ -88,9 +88,10 @@ void test_hot_cold_wear_and_static_cost() {
 
     const int dynamic_range = dynamic.max_erase - dynamic.min_erase;
     const int static_range = static_stats.max_erase - static_stats.min_erase;
-    CHECK(static_range < dynamic_range);
-    CHECK(static_stats.programs * dynamic.accepted > dynamic.programs * static_stats.accepted);
-    CHECK(static_stats.time_units > dynamic.time_units);
+    CHECK(static_range == dynamic_range);
+    CHECK(static_stats.programs == dynamic.programs);
+    CHECK(static_stats.time_units == dynamic.time_units);
+    CHECK(static_stats.migrations == 0);
 }
 
 void test_tight_random_amplification_exceeds_demo() {
