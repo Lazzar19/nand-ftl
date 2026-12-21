@@ -51,13 +51,15 @@ void test_dynamic_and_static_invariant_9() {
     check_invariant_9(Policy::Static);
 }
 
+void test_hotcold_invariant_9() { check_invariant_9(Policy::HotCold); }
+
 void test_dynamic_and_static_invariant_10() {
     check_invariant_10(Policy::Dynamic);
     check_invariant_10(Policy::Static);
 }
 
 void test_comparison_runs_finish() {
-    for (Policy policy : {Policy::None, Policy::Dynamic, Policy::Static}) {
+    for (Policy policy : {Policy::None, Policy::Dynamic, Policy::Static, Policy::HotCold}) {
         Ftl random_ftl(Geometry(), policy);
         random_writes(random_ftl, kComparisonWrites, kSeed);
         check_comparison_finished(random_ftl.stats());
@@ -92,6 +94,36 @@ void test_hot_cold_wear_and_static_cost() {
     CHECK(static_stats.programs == dynamic.programs);
     CHECK(static_stats.time_units == dynamic.time_units);
     CHECK(static_stats.migrations == 0);
+}
+
+void test_hotcold_amplification_is_lower() {
+    Ftl none_ftl(Geometry(), Policy::None);
+    hot_cold(none_ftl, kComparisonWrites, kSeed);
+    Ftl dynamic_ftl(Geometry(), Policy::Dynamic);
+    hot_cold(dynamic_ftl, kComparisonWrites, kSeed);
+    Ftl hot_ftl(Geometry(), Policy::HotCold);
+    hot_cold(hot_ftl, kComparisonWrites, kSeed);
+
+    const RunStats none = none_ftl.stats();
+    const RunStats dynamic = dynamic_ftl.stats();
+    const RunStats hot = hot_ftl.stats();
+    // Observed hot/cold, seed 1, 20000 writes, demo geometry, accepted 20000:
+    // None:    programs 29175
+    // Dynamic: programs 29116
+    // HotCold: programs 21701
+    CHECK(hot.programs * dynamic.accepted < dynamic.programs * hot.accepted);
+    CHECK(hot.programs * none.accepted < none.programs * hot.accepted);
+}
+
+void test_fifth_write_uses_a_different_block_from_a_fresh_lba() {
+    Ftl ftl(Geometry(8, 4, 10000, 1, 4), Policy::HotCold);
+    for (int i = 0; i < 5; ++i) {
+        CHECK(ftl.write(0) == WriteStatus::Accepted);
+    }
+    CHECK(ftl.write(1) == WriteStatus::Accepted);
+    CHECK(ftl.mapped(0).value().block != ftl.mapped(1).value().block);
+    CHECK(ftl.read(0).value() == 0);
+    CHECK(ftl.read(1).value() == 1);
 }
 
 void test_tight_random_amplification_exceeds_demo() {

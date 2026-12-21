@@ -31,6 +31,9 @@ void test_dynamic_and_static_invariant_10();
 void test_comparison_runs_finish();
 void test_hot_cold_wear_and_static_cost();
 void test_tight_random_amplification_exceeds_demo();
+void test_hotcold_invariant_9();
+void test_hotcold_amplification_is_lower();
+void test_fifth_write_uses_a_different_block_from_a_fresh_lba();
 
 int main() {
     void (*tests[])() = {
@@ -63,6 +66,9 @@ int main() {
         test_comparison_runs_finish,
         test_hot_cold_wear_and_static_cost,
         test_tight_random_amplification_exceeds_demo,
+        test_hotcold_invariant_9,
+        test_hotcold_amplification_is_lower,
+        test_fifth_write_uses_a_different_block_from_a_fresh_lba,
     };
 
     int failed = 0;
