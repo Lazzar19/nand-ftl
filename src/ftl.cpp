@@ -4,11 +4,8 @@
 
 Ftl::Ftl(Geometry geometry, Policy policy)
     : geometry_(geometry), policy_(policy), nand_(geometry_),
-      map_(static_cast<std::size_t>(geometry_.logical_pages())) {
-    if (policy_ != Policy::None && policy_ != Policy::Dynamic && policy_ != Policy::Static) {
-        throw std::logic_error("policy is not implemented");
-    }
-}
+      map_(static_cast<std::size_t>(geometry_.logical_pages())),
+      heat_(static_cast<std::size_t>(geometry_.logical_pages())) {}
 
 WriteStatus Ftl::write(std::uint32_t lba) {
     if (lba >= static_cast<std::uint32_t>(geometry_.logical_pages())) {
@@ -17,17 +14,19 @@ WriteStatus Ftl::write(std::uint32_t lba) {
     if (policy_ == Policy::Static) {
         try_static_migration();
     }
-    if (!ensure_host_slot()) {
+    const Stream stream = stream_for(lba, true);
+    if (!ensure_host_slot(stream)) {
         ++rejected_;
         return WriteStatus::Rejected;
     }
 
-    const Phys phys{*open_, nand_.write_cursor(*open_)};
+    const Phys phys{*frontier(stream), nand_.write_cursor(*frontier(stream))};
     nand_.program(phys, lba);
     if (map_[lba].has_value()) {
         nand_.invalidate(*map_[lba]);
     }
     map_[lba] = phys;
+    ++heat_[lba];
     ++accepted_;
     return WriteStatus::Accepted;
 }
@@ -64,13 +63,13 @@ std::optional<Phys> Ftl::mapped(std::uint32_t lba) const {
     return map_[lba];
 }
 
-bool Ftl::ensure_host_slot() {
+bool Ftl::ensure_host_slot(Stream stream) {
     int unsuccessful_gc = 0;
     while (true) {
-        if (open_.has_value() && nand_.write_cursor(*open_) < geometry_.pages_per_block) {
+        if (frontier_has_room(stream)) {
             return true;
         }
-        if (open_free_block(true)) {
+        if (open_free_block(true, stream)) {
             return true;
         }
         // The host must not consume the last free block.
@@ -83,7 +82,7 @@ bool Ftl::ensure_host_slot() {
     }
 }
 
-bool Ftl::open_free_block(bool for_host) {
+bool Ftl::open_free_block(bool for_host, Stream stream) {
     const int free = nand_.free_blocks();
     if (for_host) {
         if (free <= kGcReserveBlocks) {
@@ -97,7 +96,7 @@ bool Ftl::open_free_block(bool for_host) {
         throw std::logic_error("free pool was empty");
     }
     nand_.leave_free_pool(block);
-    open_ = block;
+    frontier(stream) = block;
     return true;
 }
 
@@ -121,7 +120,7 @@ std::optional<int> Ftl::select_victim() const {
     std::optional<int> chosen;
     int most_invalid = 0;
     for (int block = 0; block < geometry_.blocks; ++block) {
-        if (open_.has_value() && *open_ == block) {
+        if (is_open(block)) {
             continue;
         }
         if (nand_.in_free_pool(block)) {
@@ -161,10 +160,11 @@ bool Ftl::gc_once() {
         if (lba >= static_cast<std::uint32_t>(geometry_.logical_pages())) {
             throw std::logic_error("gc found an lba outside the map");
         }
-        if (!ensure_copy_page()) {
+        const Stream stream = stream_for(lba, false);
+        if (!ensure_copy_page(stream)) {
             throw std::logic_error("gc ran out of slots after the fit check");
         }
-        const Phys copied{*open_, nand_.write_cursor(*open_)};
+        const Phys copied{*frontier(stream), nand_.write_cursor(*frontier(stream))};
         nand_.program(copied, lba);
         map_[lba] = copied;
         nand_.invalidate(old_phys);
@@ -179,11 +179,11 @@ bool Ftl::gc_once() {
     return true;
 }
 
-bool Ftl::ensure_copy_page() {
-    if (open_.has_value() && nand_.write_cursor(*open_) < geometry_.pages_per_block) {
+bool Ftl::ensure_copy_page(Stream stream) {
+    if (frontier_has_room(stream)) {
         return true;
     }
-    return open_free_block(false);
+    return open_free_block(false, stream);
 }
 
 int Ftl::count_pages(int block, PageState state) const {
@@ -198,8 +198,11 @@ int Ftl::count_pages(int block, PageState state) const {
 
 int Ftl::copy_slots(int victim) const {
     int slots = nand_.free_blocks() * geometry_.pages_per_block;
-    if (open_.has_value() && *open_ != victim) {
-        slots += geometry_.pages_per_block - nand_.write_cursor(*open_);
+    if (cold_.has_value() && *cold_ != victim) {
+        slots += geometry_.pages_per_block - nand_.write_cursor(*cold_);
+    }
+    if (hot_.has_value() && *hot_ != victim) {
+        slots += geometry_.pages_per_block - nand_.write_cursor(*hot_);
     }
     return slots;
 }
@@ -211,7 +214,7 @@ void Ftl::try_static_migration() {
 
     std::optional<int> candidate;
     for (int block = 0; block < geometry_.blocks; ++block) {
-        if (open_.has_value() && *open_ == block) {
+        if (is_open(block)) {
             continue;
         }
         if (nand_.in_free_pool(block)) {
@@ -249,10 +252,10 @@ void Ftl::try_static_migration() {
         if (lba >= static_cast<std::uint32_t>(geometry_.logical_pages())) {
             throw std::logic_error("migration found an lba outside the map");
         }
-        if (!ensure_copy_page()) {
+        if (!ensure_copy_page(Stream::Cold)) {
             throw std::logic_error("migration ran out of slots after the fit check");
         }
-        const Phys copied{*open_, nand_.write_cursor(*open_)};
+        const Phys copied{*cold_, nand_.write_cursor(*cold_)};
         nand_.program(copied, lba);
         map_[lba] = copied;
         nand_.invalidate(old_phys);
@@ -265,4 +268,30 @@ void Ftl::try_static_migration() {
         ++dead_blocks_;
     }
     ++migrations_;
+}
+
+std::optional<int> &Ftl::frontier(Stream stream) { return stream == Stream::Hot ? hot_ : cold_; }
+
+const std::optional<int> &Ftl::frontier(Stream stream) const {
+    return stream == Stream::Hot ? hot_ : cold_;
+}
+
+bool Ftl::is_open(int block) const {
+    return (cold_.has_value() && *cold_ == block) || (hot_.has_value() && *hot_ == block);
+}
+
+Ftl::Stream Ftl::stream_for(std::uint32_t lba, bool host_write) const {
+    if (policy_ != Policy::HotCold) {
+        return Stream::Cold;
+    }
+    const std::uint32_t placed = heat_[lba] + (host_write ? 1U : 0U);
+    if (placed >= static_cast<std::uint32_t>(kHotWriteThreshold)) {
+        return Stream::Hot;
+    }
+    return Stream::Cold;
+}
+
+bool Ftl::frontier_has_room(Stream stream) const {
+    const std::optional<int> &open = frontier(stream);
+    return open.has_value() && nand_.write_cursor(*open) < geometry_.pages_per_block;
 }

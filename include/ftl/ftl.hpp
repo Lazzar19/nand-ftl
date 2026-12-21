@@ -8,6 +8,7 @@
 
 constexpr int kGcReserveBlocks = 1;
 constexpr int kStaticWearThreshold = 20;
+constexpr int kHotWriteThreshold = 4;
 
 enum class Policy { None, Dynamic, Static, HotCold };
 
@@ -37,21 +38,30 @@ class Ftl {
     [[nodiscard]] const Nand &nand() const { return nand_; }
 
   private:
-    [[nodiscard]] bool ensure_host_slot();
-    [[nodiscard]] bool open_free_block(bool for_host);
+    enum class Stream { Cold, Hot };
+
+    [[nodiscard]] bool ensure_host_slot(Stream stream);
+    [[nodiscard]] bool open_free_block(bool for_host, Stream stream);
     [[nodiscard]] int select_free_block() const;
     [[nodiscard]] std::optional<int> select_victim() const;
     [[nodiscard]] bool gc_once();
-    [[nodiscard]] bool ensure_copy_page();
+    [[nodiscard]] bool ensure_copy_page(Stream stream);
     [[nodiscard]] int count_pages(int block, PageState state) const;
     [[nodiscard]] int copy_slots(int victim) const;
     void try_static_migration();
+    [[nodiscard]] std::optional<int> &frontier(Stream stream);
+    [[nodiscard]] const std::optional<int> &frontier(Stream stream) const;
+    [[nodiscard]] bool is_open(int block) const;
+    [[nodiscard]] Stream stream_for(std::uint32_t lba, bool host_write) const;
+    [[nodiscard]] bool frontier_has_room(Stream stream) const;
 
     Geometry geometry_;
     Policy policy_;
     Nand nand_;
     std::vector<std::optional<Phys>> map_;
-    std::optional<int> open_;
+    std::vector<std::uint32_t> heat_;
+    std::optional<int> cold_;
+    std::optional<int> hot_;
     std::uint64_t accepted_ = 0;
     std::uint64_t rejected_ = 0;
     std::uint64_t migrations_ = 0;
