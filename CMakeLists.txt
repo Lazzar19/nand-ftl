@@ -22,7 +22,7 @@ function(ftl_target name)
     endif()
 endfunction()
 
-add_library(ftl src/nand.cpp src/ftl.cpp src/workload.cpp)
+add_library(ftl src/nand.cpp src/ftl.cpp src/workload.cpp src/report.cpp)
 target_include_directories(ftl PUBLIC include)
 ftl_target(ftl)
 
@@ -32,6 +32,7 @@ target_link_libraries(ftl-tests PRIVATE ftl)
 ftl_target(ftl-tests)
 
 add_executable(ftl-sim src/main.cpp)
+target_link_libraries(ftl-sim PRIVATE ftl)
 ftl_target(ftl-sim)
 
 enable_testing()
