@@ -1,6 +1,12 @@
 #include "check.hpp"
+#include "ftl/report.hpp"
 
 #include <iostream>
+
+void test_report_header_matches() {
+    CHECK(report_header() ==
+          "policy    workload   accepted  rejected  programs  erases  waf    min  max  dead  time");
+}
 
 void test_geometry_rejects_op_that_does_not_divide();
 void test_locked_geometries();
@@ -69,6 +75,7 @@ int main() {
         test_hotcold_invariant_9,
         test_hotcold_amplification_is_lower,
         test_fifth_write_uses_a_different_block_from_a_fresh_lba,
+        test_report_header_matches,
     };
 
     int failed = 0;
