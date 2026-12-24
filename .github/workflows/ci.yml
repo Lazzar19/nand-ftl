@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Default table
+        run: |
+          ./build/ftl-sim > table.txt
+          test "$(wc -l < table.txt)" -eq 13
+          test "$(head -n 1 table.txt)" = "policy    workload   accepted  rejected  programs  erases  waf    min  max  dead  time"
+      - name: Bad flag
+        run: |
+          set +e
+          ./build/ftl-sim --nope 1 >/tmp/ftl-bad.out 2>/tmp/ftl-bad.err
+          status=$?
+          set -e
+          test "$status" -eq 2
+          test "$(wc -l < /tmp/ftl-bad.err)" -eq 1
